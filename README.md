@@ -50,8 +50,8 @@ raises mAP but can lower Rank-1/5 on CCVID.
 ## Installation
 
 ```bash
-git clone https://github.com/<your-username>/GaitRAG-ReID.git
-cd GaitRAG-ReID
+git clone https://github.com/Amogha-Mayya/GaitRAG-Reid.git
+cd GaitRAG-Reid
 python -m venv .venv && source .venv/bin/activate
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121   # match your CUDA
 pip install -r requirements.txt

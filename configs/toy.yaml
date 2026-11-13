@@ -1,0 +1,5 @@
+# Synthetic smoke-test dataset: python scripts/make_toy_dataset.py
+dataset: {name: toy, root: data/toy, eval_mode: standard}
+appearance: {backbone: clip, checkpoint: null, batch_size: 32}
+gait: {enabled: false}
+store: {dir: stores/toy}

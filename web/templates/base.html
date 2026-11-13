@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GaitRAG-ReID</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head><body>
+<header><div class="bar">
+  <div class="brand">Gait<span>RAG</span>-ReID</div>
+  <nav>
+    <a href="/" class="{{ 'on' if page=='search' }}">Search demo</a>
+    <a href="/results" class="{{ 'on' if page=='results' }}">Results</a>
+    <a href="/pipeline" class="{{ 'on' if page=='pipeline' }}">Method</a>
+  </nav>
+</div></header>
+<main>{% block body %}{% endblock %}</main>
+</body></html>

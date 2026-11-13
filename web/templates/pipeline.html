@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block body %}
+<h1>Method: Retrieval-Augmented Re-Identification</h1>
+<p class="sub">Re-ID is already a retrieval problem. We treat the camera gallery as the RAG knowledge base, use local
+open-source encoders as the retriever, and call a vision-LLM only as an uncertainty-gated, evidence-grounded verifier.</p>
+<div class="steps">
+  <div class="step"><span class="tag free">OFFLINE · local GPU · 0 tokens</span><h3>1 · Index</h3>
+    <p>Gallery crops / tracklets → fine-tuned CLIP (or OSNet) appearance vectors + GaitSet-lite silhouette vectors + silhouette quality. Stored in FAISS with identity, camera and clothes metadata.</p></div>
+  <div class="step"><span class="tag free">ONLINE · 0 tokens</span><h3>2 · Retrieve</h3>
+    <p>Query is encoded with the same local models; cosine top-K from the vector store.</p></div>
+  <div class="step"><span class="tag free">ONLINE · 0 tokens</span><h3>3 · Fuse</h3>
+    <p>Quality-gated fusion: gait weight w·√(q<sub>query</sub>·q<sub>gallery</sub>) — gait helps under clothing change, and is ignored when silhouettes are unreliable.</p></div>
+  <div class="step"><span class="tag free">ONLINE · 0 tokens</span><h3>4 · Re-rank</h3>
+    <p>k-reciprocal re-ranking on the fused features (training-free).</p></div>
+  <div class="step"><span class="tag paid">OPTIONAL · gated · few tokens</span><h3>5 · Augment + generate</h3>
+    <p>Only when the top-1/top-2 gap is below a margin: query + top-C candidates tiled into one low-detail montage, plus retrieved evidence (cameras, similarities, gait quality) → LLM returns per-candidate probabilities and a grounded report. Blended into the final ranking; cached on disk.</p></div>
+</div>
+<h2>Research questions</h2>
+<div class="panel"><ol style="margin:0;padding-left:20px">
+  <li>Does quality-gated appearance+gait fusion improve cloth-changing re-ID over appearance-only dense retrieval?</li>
+  <li>How much of the LLM verifier's accuracy gain survives when it is called only for ambiguous queries (accuracy vs. tokens)?</li>
+  <li>Are evidence-grounded LLM reports faithful to the retrieved evidence (useful for human operators)?</li>
+</ol></div>
+<h2>Where the tokens go</h2>
+<div class="panel"><table>
+<thead><tr><th>Stage</th><th>Runs on</th><th>API tokens</th></tr></thead><tbody>
+<tr><td>Embedding every gallery image</td><td>your GPU (open_clip / torchreid)</td><td>0</td></tr>
+<tr><td>Silhouettes + gait embeddings</td><td>your GPU (DeepLabV3, GaitSet-lite)</td><td>0</td></tr>
+<tr><td>Search, fusion, re-ranking</td><td>CPU / FAISS</td><td>0</td></tr>
+<tr><td>LLM verification</td><td>OpenAI, only for gated queries, one image per call</td><td>bounded by <code>llm.max_calls</code></td></tr>
+</tbody></table></div>
+{% endblock %}

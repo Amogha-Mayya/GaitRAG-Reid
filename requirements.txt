@@ -1,0 +1,18 @@
+# Core (install torch/torchvision matching your CUDA from https://pytorch.org first)
+torch>=2.1
+torchvision>=0.16
+open_clip_torch>=2.24
+numpy>=1.24
+pillow>=10.0
+pyyaml>=6.0
+tqdm>=4.66
+flask>=3.0
+
+# Vector store (CPU build is fine; use faiss-gpu if you prefer). Falls back to numpy if missing.
+faiss-cpu>=1.7.4
+
+# Optional: LLM verification / explanation step (only used when enabled)
+openai>=1.40
+
+# Optional: OSNet appearance backbone
+# pip install git+https://github.com/KaiyangZhou/deep-person-reid.git

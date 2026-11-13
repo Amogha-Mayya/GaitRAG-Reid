@@ -1,0 +1,5 @@
+dataset: {name: msmt17, root: data/MSMT17_V1, eval_mode: standard}
+appearance: {backbone: clip, checkpoint: checkpoints/clip_reid_msmt.pt}
+gait: {enabled: false}
+store: {dir: stores/msmt17}
+retrieval: {rerank_mode: shortlist}

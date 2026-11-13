@@ -1,0 +1,70 @@
+{% extends "base.html" %}{% block body %}
+<h1>Retrieve, re-rank, verify</h1>
+<p class="sub">Pick a query person; the pipeline retrieves the most similar gallery identities from the vector store.
+Green border = same identity as the query, red = different.</p>
+<div class="chips">
+  <span class="chip">dataset: {{ info.dataset }}</span><span class="chip">backbone: {{ info.backbone }}</span>
+  <span class="chip">gallery: {{ n_gallery }}</span><span class="chip">dim: {{ info.dim }}</span>
+  <span class="chip">gait: {{ 'on' if has_gait else 'off' }}</span>
+  <span class="chip">LLM stage: {{ ('on · ' ~ llm_model) if llm_on else 'disabled' }}</span>
+  {% if llm_on and not llm_key %}<span class="chip" style="background:#fde2e2">OPENAI_API_KEY missing</span>{% endif %}
+  <span class="chip">API tokens for embeddings: 0</span>
+</div>
+<div class="grid2">
+  <div class="panel">
+    <b>1 · Query</b>
+    <div class="qgrid" id="qgrid">
+      {% for q in queries %}<img src="/img/{{ q.i }}" data-i="{{ q.i }}" title="id {{ q.pid }} · cam {{ q.camid }}" loading="lazy">{% endfor %}
+    </div>
+    <button class="ghost" onclick="location.search='?seed='+Math.floor(Math.random()*1e6)">Shuffle queries</button>
+    <form id="up" style="margin-top:10px"><input type="file" name="image" accept="image/*" id="file"></form>
+    <b style="display:block;margin-top:14px">2 · Pipeline options</b>
+    <label class="row">Top-K <input type="number" id="k" value="{{ top_k }}" min="1" max="50"></label>
+    <label class="row">k-reciprocal re-ranking <input type="checkbox" id="rerank" checked></label>
+    {% if has_gait %}
+    <label class="row">Fusion <select id="fusion">
+      <option value="quality_gated">quality-gated (ours)</option><option value="fixed">fixed</option>
+      <option value="none">appearance only</option><option value="gait_only">gait only</option></select></label>
+    {% endif %}
+    <label class="row">LLM verifier (gated) <input type="checkbox" id="llm" {{ 'disabled' if not llm_on }}></label>
+    <label class="row">Force LLM call <input type="checkbox" id="force" {{ 'disabled' if not llm_on }}></label>
+    <button id="go">Search</button>
+  </div>
+  <div class="panel" id="out"><div class="empty">Select a query on the left.</div></div>
+</div>
+<script>
+let cur=null;
+document.querySelectorAll('#qgrid img').forEach(im=>im.onclick=()=>{
+  document.querySelectorAll('#qgrid img').forEach(x=>x.classList.remove('sel'));
+  im.classList.add('sel'); cur=+im.dataset.i; run();});
+function params(){const p=new URLSearchParams({k:document.getElementById('k').value,
+  rerank:document.getElementById('rerank').checked,llm:document.getElementById('llm').checked,
+  force_llm:document.getElementById('force').checked});
+  const f=document.getElementById('fusion'); if(f) p.set('fusion',f.value); return p;}
+async function run(){ if(cur===null) return; const p=params(); p.set('q',cur);
+  out('<div class="empty">Searching…</div>');
+  const r=await fetch('/api/search?'+p); const j=await r.json();
+  if(!r.ok) return out('<div class="report">Error: '+(j.error||r.status)+'</div>'); render(j, '/img/'+cur);}
+document.getElementById('go').onclick=run;
+document.getElementById('file').onchange=async e=>{
+  const fd=new FormData(document.getElementById('up')); out('<div class="empty">Encoding upload locally…</div>');
+  const r=await fetch('/api/upload?'+params(),{method:'POST',body:fd}); const j=await r.json();
+  if(!r.ok) return out('<div class="report">Error: '+(j.error||r.status)+'</div>'); render(j,j.query.upload);};
+function out(h){document.getElementById('out').innerHTML=h}
+function render(j,qsrc){
+  const q=j.query; let hits=0;
+  const cards=j.results.map(c=>{ if(c.correct) hits++;
+    const cls=c.correct===null?'':(c.correct?'ok':'bad');
+    return `<div class="cand ${cls}"><img src="/img/${c.store_index}" loading="lazy"><div class="meta">#${c.rank} · id ${c.pid}<br>cam ${c.camid} · s=${c.similarity.toFixed(3)}
+      ${c.llm_prob!=null?`<br><span class="p">LLM p=${c.llm_prob.toFixed(2)}</span>`:''}</div></div>`}).join('');
+  let head=`<b>3 · Retrieved gallery</b><div class="chips"><span class="chip">fusion: ${j.fusion}</span>`;
+  if(q.pid!=null) head+=`<span class="chip">query id ${q.pid} · cam ${q.camid}</span><span class="chip">correct in top-${j.results.length}: ${hits}</span>`;
+  if(q.gait_quality!=null) head+=`<span class="chip">silhouette quality ${q.gait_quality.toFixed(2)}</span>`;
+  if(j.usage) head+=`<span class="chip">LLM calls this session: ${j.usage.llm_calls}</span>`;
+  head+='</div>';
+  let rep='';
+  if(j.llm) rep=`<div class="report"><b>LLM verification ${j.llm.cached?'(cached)':''}</b> — best candidate: panel ${j.llm.best}<br>${j.llm.report||''}</div>`;
+  else if(document.getElementById('llm').checked) rep=`<div class="report">LLM gate: retrieval was confident (top-1/top-2 gap ≥ margin), so no tokens were spent. Tick “Force LLM call” to override.</div>`;
+  out(head+`<div class="resrow"><div class="qbox"><img src="${qsrc}"><div class="meta">query</div></div><div class="cands">${cards}</div></div>`+rep);}
+</script>
+{% endblock %}

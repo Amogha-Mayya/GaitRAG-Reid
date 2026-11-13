@@ -1,0 +1,5 @@
+dataset: {name: ccvid, root: data/CCVID, sil_root: data/CCVID_sil, eval_mode: cc}
+appearance: {backbone: clip, checkpoint: checkpoints/clip_reid_ccvid.pt, frames_per_track: 8}
+gait: {enabled: true, checkpoint: checkpoints/gait_setlite.pt, frames: 30}
+store: {dir: stores/ccvid}
+retrieval: {fusion: quality_gated, gait_weight: 0.4}

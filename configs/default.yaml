@@ -1,0 +1,47 @@
+# ---------------------------------------------------------------
+# GaitRAG-ReID default configuration
+# ---------------------------------------------------------------
+dataset:
+  name: market1501          # market1501 | msmt17 | ccvid | folder | toy
+  root: data/Market-1501-v15.09.15
+  sil_root: null            # silhouettes for video datasets (output of scripts/extract_silhouettes.py)
+  eval_mode: standard       # standard | cc (cloth-changing: drop same-pid & same-clothes gallery)
+
+appearance:
+  backbone: clip            # clip | osnet
+  clip_model: ViT-B-16
+  clip_pretrained: laion2b_s34b_b88k
+  checkpoint: null          # fine-tuned weights from scripts/finetune_appearance.py (strongly recommended)
+  osnet_weights: null
+  batch_size: 128
+  frames_per_track: 8       # video datasets: frames averaged per tracklet
+
+gait:
+  enabled: false            # true for CCVID / video datasets with silhouettes
+  checkpoint: checkpoints/gait_setlite.pt
+  frames: 30
+
+store:
+  dir: stores/market1501    # where build_index.py writes features + metadata
+
+retrieval:
+  top_k: 10                 # candidates passed to re-ranking / LLM
+  fusion: quality_gated     # none | fixed | quality_gated
+  gait_weight: 0.4          # w_g for fixed fusion, max w_g for quality_gated
+  rerank: true              # k-reciprocal re-ranking
+  rerank_mode: shortlist    # shortlist (scales, low RAM) | global (exact paper version, needs ~8GB RAM on Market)
+  rerank_top_n: 100
+  rerank_k1: 20
+  rerank_k2: 6
+  rerank_lambda: 0.3
+
+llm:
+  enabled: false
+  model: gpt-4o-mini
+  gate: margin              # always | margin | never
+  margin: 0.03              # call LLM only if top1-top2 similarity gap < margin
+  max_calls: 200            # hard budget per run
+  candidates: 5             # how many retrieved crops go into the single montage image
+  blend: 0.3                # final = (1-blend)*retrieval_score + blend*llm_prob
+  cache: stores/llm_cache.json
+  explain: true             # also produce the grounded natural-language report

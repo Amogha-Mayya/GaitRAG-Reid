@@ -1,0 +1,4 @@
+dataset: {name: market1501, root: data/Market-1501-v15.09.15, eval_mode: standard}
+appearance: {backbone: clip, checkpoint: checkpoints/clip_reid_market.pt}
+gait: {enabled: false}
+store: {dir: stores/market1501}

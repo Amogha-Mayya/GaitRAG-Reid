@@ -1,0 +1,7 @@
+# CCVID with the stronger encoders: CLIP ViT-B/16 at 256x128 + fine-tuned GaitBase.
+# Train:  scripts/finetune_appearance_v2.py and scripts/train_gaitbase.py (see README).
+dataset: {name: ccvid, root: data/CCVID, sil_root: data/CCVID_sil, eval_mode: cc}
+appearance: {backbone: clip, input_size: [256, 128], flip_test: true, checkpoint: checkpoints/clip_reid_ccvid_v2_s0.pt, frames_per_track: 8}
+gait: {enabled: true, checkpoint: checkpoints/gaitbase_ccvid.pt, frames: 0}
+store: {dir: stores/ccvid_v2_s0}
+retrieval: {fusion: quality_gated, gait_weight: 0.4, rerank_mode: global}

@@ -1,0 +1,6 @@
+# Market-1501 with CLIP ViT-B/16 at 256x128 (scripts/finetune_appearance_v2.py).
+dataset: {name: market1501, root: data/Market-1501-v15.09.15, eval_mode: standard}
+appearance: {backbone: clip, input_size: [256, 128], flip_test: true, checkpoint: checkpoints/clip_reid_market_v2.pt}
+gait: {enabled: false}
+store: {dir: stores/market1501_v2}
+retrieval: {rerank_mode: global}

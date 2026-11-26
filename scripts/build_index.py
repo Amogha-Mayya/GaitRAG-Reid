@@ -52,8 +52,8 @@ def main():
         for r in tqdm(recs, desc="gait"):
             sils = load_silhouettes(ds["sil_root"], r["seq"] or r["id"])
             f = genc.encode(sils)
-            gait.append(np.zeros(genc.model.fc.out_features, np.float32) if f is None else f)
-            quality.append(0.0 if f is None else silhouette_quality(sils, cfg["gait"].get("frames", 30)))
+            gait.append(np.zeros(genc.dim, np.float32) if f is None else f)
+            quality.append(0.0 if f is None else silhouette_quality(sils, cfg["gait"].get("frames") or 30))
         gait, quality = np.stack(gait), np.array(quality, np.float32)
 
     info = {"dataset": ds["name"], "root": os.path.abspath(ds["root"]),

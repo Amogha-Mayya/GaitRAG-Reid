@@ -93,6 +93,24 @@ python scripts/build_index.py         --config configs/ccvid.yaml
 python scripts/evaluate.py            --config configs/ccvid.yaml
 ```
 
+### Stronger encoders (`*_v2` configs)
+
+CLIP ViT-B/16 at 256x128 and a GaitBase gait branch fine-tuned from OpenGait's CASIA-B checkpoint
+(`GaitBase_DA-60000.pt`, from the OpenGait model zoo). Re-ranking in these configs is the full
+k-reciprocal version (`rerank_mode: global`).
+
+```bash
+python scripts/finetune_appearance_v2.py --config configs/ccvid_v2.yaml --seed 0 --out checkpoints/clip_reid_ccvid_v2_s0.pt
+python scripts/train_gaitbase.py --config configs/ccvid_v2.yaml --pretrained /path/to/GaitBase_DA-60000.pt --out checkpoints/gaitbase_ccvid.pt
+python scripts/build_index.py    --config configs/ccvid_v2.yaml
+python scripts/evaluate.py       --config configs/ccvid_v2.yaml --out results/ccvid_v2_s0.json
+# repeat seeds: --seed N, a matching --out, and --set appearance.checkpoint=... store.dir=...
+
+python scripts/finetune_appearance_v2.py --config configs/market1501_v2.yaml --iters 6000 --p 16 --out checkpoints/clip_reid_market_v2.pt
+python scripts/build_index.py --config configs/market1501_v2.yaml
+python scripts/evaluate.py    --config configs/market1501_v2.yaml --out results/market1501_v2.json
+```
+
 ### Optional LLM stage
 
 Copy `.env.example` to `.env` and set your OpenAI key (the file is git-ignored), or export `OPENAI_API_KEY`.

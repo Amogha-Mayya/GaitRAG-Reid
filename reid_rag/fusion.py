@@ -6,6 +6,9 @@
                    query / gallery tracklet. Bad silhouettes (occlusion, short tracks)
                    automatically push the decision back to appearance.
   gait_only      : s_gait (for ablations)
+  fixed_norm, quality_gated_norm
+                 : same rules as above, but each score is first z-scored per query over the
+                   gallery, so that both cues are on the same scale (no labels used).
 """
 from __future__ import annotations
 
@@ -16,6 +19,12 @@ def cosine(a, b):
     return a @ b.T
 
 
+def zscore(s, eps=1e-8):
+    """Per-query (row-wise) z-score. A constant row (e.g. no silhouette) becomes all zeros."""
+    std = s.std(axis=1, keepdims=True)
+    return np.where(std > eps, (s - s.mean(axis=1, keepdims=True)) / np.maximum(std, eps), 0.0)
+
+
 def fuse(q_app, g_app, q_gait=None, g_gait=None, q_qual=None, g_qual=None,
          mode="quality_gated", w=0.4):
     s_app = cosine(q_app, g_app)
@@ -24,6 +33,8 @@ def fuse(q_app, g_app, q_gait=None, g_gait=None, q_qual=None, g_qual=None,
     s_gait = cosine(q_gait, g_gait)
     if mode == "gait_only":
         return s_gait
+    if mode.endswith("_norm"):
+        s_app, s_gait, mode = zscore(s_app), zscore(s_gait), mode[: -len("_norm")]
     if mode == "fixed":
         return (1 - w) * s_app + w * s_gait
     if mode == "quality_gated":
@@ -39,6 +50,8 @@ def fused_features(app, gait=None, qual=None, mode="quality_gated", w=0.4):
     (exact for 'fixed'); used so k-reciprocal re-ranking can run on fused features."""
     if mode == "none" or gait is None:
         return app
+    if mode.endswith("_norm"):
+        raise ValueError(f"{mode} works on scores only; re-ranking on joined features is not defined for it")
     if mode == "gait_only":
         return gait
     if mode == "quality_gated" and qual is not None:

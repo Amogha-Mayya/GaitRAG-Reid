@@ -18,6 +18,7 @@ sys.path.insert(0, ROOT)
 from reid_rag import llm as llm_mod  # noqa: E402
 from reid_rag.config import load_config  # noqa: E402
 from reid_rag.datasets import load_dataset  # noqa: E402
+from reid_rag.fusion import fuse, fused_features  # noqa: E402
 from reid_rag.metrics import evaluate  # noqa: E402
 from reid_rag.pipeline import ReIDRAG  # noqa: E402
 from reid_rag.rerank import k_reciprocal_rerank  # noqa: E402
@@ -86,6 +87,29 @@ def test_pipeline_fusion_helps(tmp):
     print("  synthetic cc mAP:", {k: round(v, 1) for k, v in res.items()})
     assert res["quality_gated"] > res["none"]
     return store, cfg
+
+
+def test_norm_fusion():
+    rng = np.random.default_rng(2)
+    unit = lambda x: x / np.linalg.norm(x, axis=1, keepdims=True)
+    qa, ga = unit(rng.normal(size=(4, 16))), unit(rng.normal(size=(20, 16)))
+    qg, gg = unit(rng.normal(size=(4, 8))), unit(rng.normal(size=(20, 8)))
+    qq, gq = rng.uniform(size=4), rng.uniform(size=20)
+    sa, sg = qa @ ga.T, qg @ gg.T
+    z = lambda s: (s - s.mean(1, keepdims=True)) / s.std(1, keepdims=True)
+    assert np.allclose(fuse(qa, ga, qg, gg, mode="fixed_norm", w=0.4), 0.6 * z(sa) + 0.4 * z(sg))
+    W = 0.4 * np.sqrt(np.outer(qq, gq))
+    assert np.allclose(fuse(qa, ga, qg, gg, qq, gq, mode="quality_gated_norm", w=0.4),
+                       (1 - W) * z(sa) + W * z(sg))
+    assert np.allclose(fuse(qa, ga, qg, gg, mode="fixed", w=0.4), 0.6 * sa + 0.4 * sg)   # unchanged
+    s = fuse(qa, ga, np.zeros_like(qg), gg, mode="fixed_norm", w=0.4)      # no silhouettes
+    assert np.isfinite(s).all() and np.allclose(s, 0.6 * z(sa))
+    try:
+        fused_features(qa, qg, qq, "fixed_norm")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("re-ranking features must not silently accept a *_norm mode")
 
 
 class FakeClient:
@@ -168,6 +192,7 @@ if __name__ == "__main__":
         test_metrics_exact(); print("ok metrics")
         test_rerank_and_index(); print("ok rerank/index")
         store, cfg = test_pipeline_fusion_helps(tmp); print("ok pipeline + fusion")
+        test_norm_fusion(); print("ok same-scale fusion")
         test_llm_gate_and_cache(tmp, store); print("ok LLM gate/budget/cache (mocked)")
         test_eval_script_and_web(tmp, store, cfg); print("ok evaluate.py + website routes")
         test_toy_loader(tmp); print("ok toy dataset + loader")

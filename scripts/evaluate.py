@@ -10,6 +10,7 @@ Rows produced (when applicable):
   F  fixed appearance+gait fusion
   Q  quality-gated fusion (ours)
   QR Q + re-ranking
+  FN, QN  same-scale (z-scored) fixed and quality-gated fusion, only with --norm
   *+LLM  uncertainty-gated LLM verification on top of the best row (subset of queries)
 """
 import argparse
@@ -33,6 +34,7 @@ def main():
     ap.add_argument("--llm", action="store_true", help="also evaluate the LLM stage (uses API tokens)")
     ap.add_argument("--llm-queries", type=int, default=200, help="evaluate LLM on the first N queries only")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--norm", action="store_true", help="add the same-scale fusion rows FN and QN")
     args = ap.parse_args()
     cfg = load_config(args.config, args.set)
     if args.llm:
@@ -49,6 +51,9 @@ def main():
                  ("F", "Fixed fusion (w=%.2f)" % rag.w, "fixed", False),
                  ("Q", "Quality-gated fusion (ours)", "quality_gated", False),
                  ("QR", "Quality-gated fusion + re-ranking (ours)", "quality_gated", True)]
+    if has_gait and args.norm:
+        grid += [("FN", "Same-scale fixed fusion (w=%.2f)" % rag.w, "fixed_norm", False),
+                 ("QN", "Same-scale quality-gated fusion", "quality_gated_norm", False)]
     rows = []
     for key, name, fusion, rr in grid:
         dist, q_meta, stats = rag.run(fusion=fusion, rerank=rr)

@@ -1,171 +1,257 @@
 # GaitRAG-ReID
 
-**Retrieval-augmented person re-identification with appearance + gait fusion and an uncertainty-gated vision-LLM verifier.**
+**Retrieval-augmented person re-identification that combines appearance and gait, with an optional vision-LLM verifier for uncertain matches.**
 
-Person re-ID is a retrieval problem, and appearance-only retrievers break down when people change clothes.
-GaitRAG-ReID combines cheap, fully local retrieval (CLIP appearance + silhouette-based gait) with an
-expensive vision-LLM that is called *only* when the retriever is unsure, under a hard token budget.
+Appearance-based re-identification weakens when people change clothes or when video quality drops.
+GaitRAG-ReID treats re-identification as a retrieval problem: local encoders describe how a person *looks*
+and how they *walk*, a vector store retrieves the closest gallery entries, and a vision-language model can
+optionally check the shortlist and explain the decision.
 
+- **Local retrieval.** All embeddings are computed on your own GPU and use no API tokens.
+- **Appearance and gait.** A CLIP ViT-B/16 appearance encoder and a silhouette-based gait encoder (GaitBase or the lightweight GaitSet-lite).
+- **Several fusion rules.** Fixed, silhouette-quality-gated, and same-scale (per-query z-scored) fusion.
+- **Budgeted LLM stage.** Optional, with an uncertainty gate, a hard call limit and an on-disk cache.
+- **Web demo.** Search the gallery and browse results and CMC curves in the browser.
+
+## Contents
+
+[Pipeline](#pipeline) · [Results](#results) · [Installation](#installation) · [Quick start](#quick-start) ·
+[Reproducing the experiments](#reproducing-the-experiments) · [LLM verifier](#llm-verifier-optional) ·
+[Web demo](#web-demo) · [Repository layout](#repository-layout) · [Limitations](#limitations)
+
+## Pipeline
+
+```mermaid
+flowchart LR
+    Q[Query image or tracklet] --> A[Appearance encoder<br/>CLIP ViT-B/16]
+    Q --> G[Gait encoder<br/>GaitBase on silhouettes]
+    A --> S[(Gallery vector store)]
+    G --> S
+    S --> F[Score fusion]
+    F --> R[k-reciprocal<br/>re-ranking]
+    R --> U{Uncertain?}
+    U -- no --> O[Ranked matches]
+    U -- yes, if enabled --> L[Vision-LLM verifier]
+    L --> O
 ```
-query ─► local encoders (CLIP / OSNet + GaitSet-lite) ─► FAISS top-K ─► quality-gated fusion
-      ─► k-reciprocal re-ranking ─► [ambiguous?] ─► LLM verifies 1 montage + retrieved evidence
-      ─► final ranking + grounded report ─► web demo
-```
 
-## Highlights
-
-- **Zero-token embeddings.** All encoders run locally on your GPU; the API is never used for retrieval.
-- **Quality-gated gait fusion.** Gait similarity is weighted by per-tracklet silhouette quality, so noisy
-  silhouettes cannot hurt a good appearance match.
-- **Uncertainty-gated LLM verifier.** The vision-LLM is invoked only when the top-1/top-2 margin is small.
-  The query and its candidates are tiled into **one** low-detail image per call, with a hard call cap and a cache.
-- **Grounded explanations.** The verifier returns per-candidate same-identity probabilities and a short report
-  citing the retrieved evidence (cameras, similarities, silhouette quality).
-- **Web demo.** Flask app with an interactive search page, results/CMC viewer, and a method page.
+| Stage | What it does | Code |
+|---|---|---|
+| Encode | Appearance and gait embeddings; DeepLabV3 extracts silhouettes from RGB frames | [`encoders.py`](reid_rag/encoders.py), [`gait.py`](reid_rag/gait.py) |
+| Retrieve | FAISS inner-product index (NumPy fallback) with identity, camera and clothing metadata | [`store.py`](reid_rag/store.py) |
+| Fuse | Combines appearance and gait similarity | [`fusion.py`](reid_rag/fusion.py) |
+| Re-rank | k-reciprocal re-ranking (Zhong et al., CVPR 2017) | [`rerank.py`](reid_rag/rerank.py) |
+| Verify | Optional LLM check of the top candidates, with a short written report | [`llm.py`](reid_rag/llm.py) |
 
 ## Results
 
-Reported by `scripts/evaluate.py`; raw numbers are in [`results/`](results/).
+All values are percentages. Raw outputs, including Rank-10, Rank-20 and CMC curves, are in [`results/`](results/).
 
-**CCVID (cloth-changing protocol, 834 queries, 1,074 gallery)**
+### CCVID, cloth-changing protocol
 
-| Setting | mAP | Rank-1 | Rank-5 |
+834 queries, 1,074 gallery tracklets. Mean ± sample standard deviation over 4 appearance-model seeds.
+Unless noted, one fine-tuned GaitBase model is used and the gait weight is 0.4.
+
+| Method | mAP | Rank-1 | Rank-5 |
 |---|---|---|---|
-| Appearance only (fine-tuned CLIP ViT-B/16) | 73.6 | 73.7 | 79.6 |
-| + k-reciprocal re-ranking | 73.6 | 71.5 | 75.7 |
-| Gait only (GaitSet-lite) | 23.0 | 27.1 | 51.7 |
-| Fixed fusion (w = 0.4) | 73.6 | 77.2 | 86.2 |
-| **Quality-gated fusion** | 74.5 | **77.7** | 86.2 |
-| **Quality-gated fusion + re-ranking** | **76.5** | 75.4 | 79.4 |
+| Gait only (3 gait seeds) | 38.72 ± 0.07 | 46.20 ± 0.25 | 62.95 ± 0.43 |
+| Appearance only | 89.49 ± 0.33 | 89.21 ± 0.31 | 90.89 ± 0.44 |
+| Appearance + re-ranking | 89.59 ± 0.29 | 89.09 ± 0.58 | 90.32 ± 0.49 |
+| Fixed fusion | 89.67 ± 0.34 | 89.24 ± 0.28 | **90.92 ± 0.42** |
+| Quality-gated fusion | 89.61 ± 0.33 | 89.12 ± 0.20 | 90.77 ± 0.29 |
+| Quality-gated fusion + re-ranking | 89.51 ± 0.24 | 89.09 ± 0.52 | 90.08 ± 0.41 |
+| Same-scale fixed fusion † | 89.73 ± 0.28 | **89.69 ± 0.29** | 90.74 ± 0.23 |
+| Same-scale quality-gated fusion † | **89.78 ± 0.29** | 89.66 ± 0.33 | 90.83 ± 0.21 |
 
-**Market-1501 (appearance only, 3,368 queries):** mAP 66.7 / Rank-1 87.1, and mAP 74.1 / Rank-1 88.1 with re-ranking.
+† Same-scale fusion was added after clean CCVID test scores had been seen, because CCVID has no separate validation split.
 
-**LLM verifier (small pilot, first 50 CCVID queries):** 27 LLM calls (about 88k tokens in total) moved Rank-1 from
-38.0 to 40.0 and mAP from 41.4 to 41.5. This is a 50-query pilot, so treat it as a demonstration of the
-token-budget mechanism rather than evidence of a significant gain.
+**On clean video, gait adds very little** once the appearance model is strong: under 0.5 points of Rank-1 and
+0.3 points of mAP.
 
-Note that quality-gated fusion improves Rank-1 by about 4 points over appearance alone, while re-ranking
-raises mAP but can lower Rank-1/5 on CCVID.
+### Damaged query video
+
+Only the query frames are degraded; the gallery stays clean and no model is retrained. The table shows Rank-1,
+comparing appearance only with same-scale fixed fusion †.
+
+| Query condition | Appearance only | With gait | Change |
+|---|---|---|---|
+| Clean (control) | 89.21 ± 0.31 | 89.69 ± 0.29 | +0.48 |
+| Grayscale | 69.60 ± 0.65 | 73.32 ± 0.91 | **+3.72** |
+| Dim (brightness × 0.25) | 83.12 ± 1.03 | 85.52 ± 0.94 | **+2.40** |
+| Low resolution (1/4 size) | 77.19 ± 1.42 | 78.48 ± 1.54 | **+1.29** |
+| Horizontal motion blur (15 px) | 69.90 ± 1.24 | 67.69 ± 1.09 | **−2.22** |
+
+Gait helps under grayscale, dim light and low resolution, but **hurts under motion blur**, where silhouette
+extraction fails for 407 of the 834 queries.
+
+### Market-1501, appearance only
+
+3,368 queries, single training run.
+
+| Method | mAP | Rank-1 | Rank-5 |
+|---|---|---|---|
+| Appearance only | 86.98 | 93.82 | 97.95 |
+| Appearance + full k-reciprocal re-ranking | 93.33 | 94.39 | 97.54 |
+
+### Earlier baseline
+
+The first-version configuration ([`configs/ccvid.yaml`](configs/ccvid.yaml): shorter appearance training and
+GaitSet-lite) reaches 74.47 mAP / 77.70 Rank-1 with quality-gated fusion
+([`results/ccvid.json`](results/ccvid.json)). Much of the later improvement comes from longer appearance
+training: the original training script run for 3,000 steps instead of 120 already reaches 87.92 mAP / 90.05 Rank-1 (one run).
 
 ## Installation
+
+Tested with Python 3.10 and PyTorch 2.5.1 (CUDA 12.1).
 
 ```bash
 git clone https://github.com/Amogha-Mayya/GaitRAG-Reid.git
 cd GaitRAG-Reid
-python -m venv .venv && source .venv/bin/activate
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121   # match your CUDA
+python -m venv .venv
+source .venv/bin/activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121   # match your CUDA version
 pip install -r requirements.txt
-python tests/test_core.py        # CPU-only checks; should print ALL TESTS PASSED
+python tests/test_core.py          # prints ALL TESTS PASSED
 ```
 
-## Quick start (synthetic data, 5 minutes)
+## Quick start
+
+Run the whole pipeline on a small synthetic dataset. This checks the installation; its scores are not meaningful.
 
 ```bash
 python scripts/make_toy_dataset.py
 python scripts/build_index.py --config configs/toy.yaml
 python scripts/evaluate.py    --config configs/toy.yaml
-python web/app.py             --config configs/toy.yaml     # http://127.0.0.1:7860
+python web/app.py             --config configs/toy.yaml     # open http://127.0.0.1:7860
 ```
 
-The toy dataset is for smoke-testing only and is not meaningful for evaluation.
+## Reproducing the experiments
 
-## Experiments
+Datasets and trained weights are not included. [`docs/DATASETS.md`](docs/DATASETS.md) describes the expected
+folder layout. Gait fine-tuning also needs the official OpenGait CASIA-B checkpoint `GaitBase_DA-60000.pt`.
 
-Datasets are not included. See [`docs/DATASETS.md`](docs/DATASETS.md) for download and layout instructions.
-
-### Market-1501 (image re-ID)
-
-```bash
-python scripts/finetune_appearance.py --config configs/market1501.yaml --epochs 30 --out checkpoints/clip_reid_market.pt
-python scripts/build_index.py --config configs/market1501.yaml
-python scripts/evaluate.py    --config configs/market1501.yaml
-```
-
-Zero-shot also works (`--set appearance.checkpoint=null`) but is much less accurate.
-
-### CCVID (cloth-changing video, appearance + gait)
+### CCVID
 
 ```bash
+# 1. Extract silhouettes
 python scripts/extract_silhouettes.py --config configs/ccvid.yaml --out data/CCVID_sil
+
+# 2. Train the appearance and gait encoders
+python scripts/finetune_appearance_v2.py --config configs/ccvid_v2.yaml --seed 0 \
+    --out checkpoints/clip_reid_ccvid_v2_s0.pt
+python scripts/train_gaitbase.py --config configs/ccvid_v2.yaml \
+    --pretrained /path/to/GaitBase_DA-60000.pt --out checkpoints/gaitbase_ccvid.pt
+
+# 3. Build the gallery index and evaluate
+python scripts/build_index.py --config configs/ccvid_v2.yaml
+python scripts/evaluate.py    --config configs/ccvid_v2.yaml --out results/ccvid_v2_s0.json
+python scripts/evaluate.py    --config configs/ccvid_v2.yaml --norm --out results/fusion_norm/ccvid_v2_s0.json
+```
+
+For appearance seeds 1 to 3, change `--seed` and the output names, and add
+`--set appearance.checkpoint=checkpoints/clip_reid_ccvid_v2_s1.pt store.dir=stores/ccvid_v2_s1`
+to the indexing and evaluation commands.
+
+### Damaged-video test
+
+This needs the four appearance indexes (`stores/ccvid_v2_s0` to `s3`) and three gait checkpoints
+(`gaitbase_ccvid.pt`, `gaitbase_ccvid_s1.pt`, `gaitbase_ccvid_s2.pt`).
+
+```bash
+python scripts/robustness_eval.py gallery
+for c in clean lowres dim blur gray; do
+    python scripts/robustness_eval.py query    --condition $c
+    python scripts/robustness_eval.py evaluate --condition $c
+done
+```
+
+### Market-1501
+
+```bash
+python scripts/finetune_appearance_v2.py --config configs/market1501_v2.yaml --iters 6000 --p 16 \
+    --out checkpoints/clip_reid_market_v2.pt
+python scripts/build_index.py --config configs/market1501_v2.yaml
+python scripts/evaluate.py    --config configs/market1501_v2.yaml --out results/market1501_v2.json
+```
+
+### Earlier baseline
+
+```bash
 python scripts/finetune_appearance.py --config configs/ccvid.yaml --out checkpoints/clip_reid_ccvid.pt
 python scripts/train_gait.py          --config configs/ccvid.yaml --epochs 60
 python scripts/build_index.py         --config configs/ccvid.yaml
 python scripts/evaluate.py            --config configs/ccvid.yaml
 ```
 
-### Stronger encoders (`*_v2` configs)
+Any configuration value can be overridden on the command line with `--set section.key=value`.
 
-CLIP ViT-B/16 at 256x128 and a GaitBase gait branch fine-tuned from OpenGait's CASIA-B checkpoint
-(`GaitBase_DA-60000.pt`, from the OpenGait model zoo). Re-ranking in these configs is the full
-k-reciprocal version (`rerank_mode: global`).
+## LLM verifier (optional)
 
-```bash
-python scripts/finetune_appearance_v2.py --config configs/ccvid_v2.yaml --seed 0 --out checkpoints/clip_reid_ccvid_v2_s0.pt
-python scripts/train_gaitbase.py --config configs/ccvid_v2.yaml --pretrained /path/to/GaitBase_DA-60000.pt --out checkpoints/gaitbase_ccvid.pt
-python scripts/build_index.py    --config configs/ccvid_v2.yaml
-python scripts/evaluate.py       --config configs/ccvid_v2.yaml --out results/ccvid_v2_s0.json
-# repeat seeds: --seed N, a matching --out, and --set appearance.checkpoint=... store.dir=...
-
-python scripts/finetune_appearance_v2.py --config configs/market1501_v2.yaml --iters 6000 --p 16 --out checkpoints/clip_reid_market_v2.pt
-python scripts/build_index.py --config configs/market1501_v2.yaml
-python scripts/evaluate.py    --config configs/market1501_v2.yaml --out results/market1501_v2.json
-```
-
-### Optional LLM stage
-
-Copy `.env.example` to `.env` and set your OpenAI key (the file is git-ignored), or export `OPENAI_API_KEY`.
+When the top matches are close together, the query and its best candidates are tiled into a single
+low-detail image and sent to a vision-language model with the retrieval evidence. The model returns a
+same-person probability for each candidate and a short report. Retrieval never depends on it.
 
 ```bash
+cp .env.example .env               # add your OPENAI_API_KEY; .env is git-ignored
 python scripts/evaluate.py --config configs/ccvid.yaml --llm --llm-queries 200
 python web/app.py          --config configs/ccvid.yaml --set llm.enabled=true
 ```
 
-Token controls live under `llm:` in [`configs/default.yaml`](configs/default.yaml):
+Cost is controlled under `llm:` in [`configs/default.yaml`](configs/default.yaml):
 
 | Key | Effect |
 |---|---|
-| `gate: margin`, `margin` | Call the LLM only when the top-1/top-2 similarity gap is below `margin` |
-| `candidates` | Query + C candidates are tiled into one image, sent in low-detail mode |
-| `max_calls` | Hard cap on calls per run |
-| `cache` | Repeated queries cost nothing |
-| `enabled: false` | Run everything with zero API usage |
+| `enabled` | Off by default |
+| `gate`, `margin` | With `gate: margin`, call only when the top-1 / top-2 similarity gap is below `margin` |
+| `candidates` | Number of candidates placed in the single image |
+| `max_calls` | Hard limit on calls per run |
+| `cache` | File of stored responses, so repeated queries are not billed again |
 
-Every run logs exact prompt and completion tokens. Check current OpenAI pricing for your chosen model before large runs.
-
-Any config key can be overridden from the command line with `--set a.b=value`.
+**Current evidence does not show an accuracy gain.** On the first 300 CCVID queries with the earlier
+baseline, Rank-1 was 68.67 without the verifier and 68.67 to 69.00 with it. These runs are also not a fair test:
+the candidates sent to the model are not first filtered by the cloth-changing protocol. Treat this stage as an
+explanation tool.
 
 ## Web demo
 
-`python web/app.py --config <cfg>` serves http://127.0.0.1:7860 with three pages:
+```bash
+python web/app.py --config configs/ccvid_v2.yaml    # open http://127.0.0.1:7860
+```
 
-- **Search**: pick a query (or upload a crop) and see the top-K with correct/incorrect borders, scores, LLM probabilities and the report.
-- **Results**: ablation table and CMC curves from `results/*.json`.
-- **Method**: pipeline and token-budget explanation.
+| Page | Shows |
+|---|---|
+| Search | Pick a query or upload a crop; view the top matches, scores and the optional LLM report |
+| Results | Ablation tables and CMC curves from `results/*.json` |
+| Method | The pipeline and the LLM token budget |
 
 ## Repository layout
 
 ```
-reid_rag/   datasets, encoders, gait, store (FAISS), fusion, rerank, llm, metrics, pipeline
-scripts/    build_index, evaluate, finetune_appearance, train_gait, extract_silhouettes, make_toy_dataset
-web/        Flask app and templates
-configs/    default + per-dataset configs
-docs/       dataset notes
-tests/      CPU tests on synthetic features
-results/    evaluation outputs (JSON)
+reid_rag/     core library: datasets, encoders, gait, vector store, fusion, re-ranking, LLM, metrics
+scripts/      silhouette extraction, training, indexing, evaluation, robustness test
+configs/      default and per-dataset YAML configurations
+web/          Flask demo
+tests/        CPU tests on synthetic features
+results/      evaluation outputs (JSON)
+docs/         dataset notes
 ```
-
-## Hardware notes
-
-- CLIP ViT-B/16 fine-tuning: batch 64 with AMP fits in about 10–12 GB; use `--p 8 --k 4` on 6–8 GB cards.
-- GaitSet-lite is small (about 3M parameters) and trains on 6 GB.
-- Indexing Market-1501 (about 16k gallery + 3.4k query images) is a single pass.
 
 ## Limitations
 
-- Gait-only accuracy on CCVID is modest; gait helps as a complementary, clothing-invariant signal rather than on its own.
-- The LLM stage is evaluated on a small query subset; larger-scale evaluation is future work.
-- Datasets and trained weights are not distributed with this repository.
+- Gait alone is much weaker than appearance on CCVID.
+- The benefit of fusion depends on the type of video damage and can be negative.
+- CCVID has no validation split; see the note marked † above.
+- Market-1501 results come from one training run.
+- The LLM verifier has not been shown to improve accuracy.
+
+## Acknowledgements
+
+This project builds on [OpenCLIP](https://github.com/mlfoundations/open_clip),
+[OpenGait](https://github.com/ShiqiYu/OpenGait) (GaitBase, Fan et al., CVPR 2023),
+[FAISS](https://github.com/facebookresearch/faiss), the CCVID dataset released with
+[Simple-CCReID](https://github.com/guxinqian/Simple-CCReID), and k-reciprocal re-ranking (Zhong et al., CVPR 2017).
 
 ## License
 
-No license has been chosen yet. Add a `LICENSE` file before reusing or redistributing this code.
+No license has been chosen yet. Please contact the repository owner before reusing or redistributing the code.
+Each dataset is subject to its own terms of use.

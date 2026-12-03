@@ -15,9 +15,18 @@ optionally check the shortlist and explain the decision.
 
 ## Contents
 
-[Pipeline](#pipeline) · [Results](#results) · [Installation](#installation) · [Quick start](#quick-start) ·
+[Demo](#demo) · [Pipeline](#pipeline) · [Results](#results) · [Installation](#installation) · [Quick start](#quick-start) ·
 [Reproducing the experiments](#reproducing-the-experiments) · [LLM verifier](#llm-verifier-optional) ·
 [Web demo](#web-demo) · [Repository layout](#repository-layout) · [Limitations](#limitations)
+
+## Demo
+
+![Search page of the web demo: one CCVID query and its top 10 gallery matches, nine correct](results/gaitrag.png)
+
+One example search on CCVID with quality-gated fusion and re-ranking. Nine of the top 10 matches are the same
+person as the query (green), including ranks 7 to 9 in different clothing; rank 10 is a different person (red).
+Cards are ordered after re-ranking, while `s` is the fused similarity before it. Unlike the cloth-changing
+evaluation, the demo also keeps matches in the same outfit. A single example is not a measure of accuracy.
 
 ## Pipeline
 
